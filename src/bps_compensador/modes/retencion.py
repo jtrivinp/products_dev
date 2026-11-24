@@ -33,7 +33,9 @@ def process(input_path: Path, retention_path: Path, output_path: Path, day_windo
             unknown_codes.add(code)
         retention_amount = base * rate if rate is not None else 0.0
         adjusted = round(item["amount"] - retention_amount, 2) if rate is not None else item["amount"]
-        item.update({"effective": adjusted, "ret_code": code, "has_retention": bool(code and rate is not None and abs(base) > 1e-9)})
+        has_base_and_code = bool(code and abs(base) > 1e-9)
+        item.update({"effective": adjusted, "ret_code": code, "eligible_retention": has_base_and_code,
+                     "has_retention": bool(has_base_and_code and rate is not None)})
         ws.cell(row, headers[OUT_PCT_RET]).value = rate
         ws.cell(row, headers[OUT_PCT_RET]).number_format = "0.00%"
         ws.cell(row, headers[OUT_IMP_RET]).value = round(retention_amount, 2) if rate is not None else None
@@ -47,7 +49,8 @@ def process(input_path: Path, retention_path: Path, output_path: Path, day_windo
         for row in group:
             assigned[row] = code; match_type[row] = kind; reason[row] = why; difference[row] = diff
 
-    candidates = [row for row, item in rows.items() if not item["cleared"]]
+    # Una partida sin base e indicativo no participa en ninguna regla de Retención.
+    candidates = [row for row, item in rows.items() if not item["cleared"] and item["eligible_retention"]]
     groups = defaultdict(list)
     for row in candidates:
         if rows[row]["assignment"]:

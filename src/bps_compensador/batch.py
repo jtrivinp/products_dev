@@ -11,9 +11,23 @@ from .html_report import generate
 
 HELPERS=[OUT_CODIGO,OUT_TIPO,OUT_MOTIVO,OUT_DIFERENCIA,OUT_PCT_RET,OUT_IMP_RET,OUT_IMP_AJUST]
 
+def merge_proposal_groups(proposals, worksheet):
+    """Acepta una propuesta completa solo si todas sus filas siguen libres."""
+    headers=header_map(worksheet)
+    groups={}
+    for number, values in enumerate(worksheet.iter_rows(min_row=2,values_only=True),2):
+        code=values[headers[OUT_CODIGO]-1]
+        if code:
+            groups.setdefault(code,[]).append((number,{key: values[headers[key]-1] if key in headers else None for key in HELPERS}))
+    accepted=0
+    for group in groups.values():
+        if all(number not in proposals for number,_ in group):
+            proposals.update(group)
+            accepted+=1
+    return accepted
+
 def pending_files(input_dir: Path) -> list[Path]:
-    processed=input_dir / "procesados"
-    return sorted(p for p in input_dir.glob("*.xls*") if p.is_file() and not p.name.startswith("~$") and p.parent != processed)
+    return sorted(p for p in input_dir.iterdir() if p.is_file() and p.suffix.lower() in {".xlsx", ".xlsm"} and not p.name.startswith("~$"))
 
 def run_batch(settings, logger):
     files=pending_files(settings.input_dir)
@@ -34,15 +48,12 @@ def run_batch(settings, logger):
             outputs.append(process("masmenos",source,temp/f"{file_index}-mm.xlsx",clases=settings.auxiliary(classes_file)))
             outputs.append(process("domiciliados",source,temp/f"{file_index}-dom.xlsx",clase_pago_domiciliado=settings.gpc_class if system=="GPC" else settings.vip_class,tolerancia_centimos=settings.tolerance_cents,max_facturas_domiciliado=settings.max_invoices))
             outputs.append(process("abiertas",source,temp/f"{file_index}-ret.xlsx",retenciones=settings.auxiliary(retentions_file),ventana_dias=settings.day_window,tolerancia_retencion_centimos=settings.retention_tolerance_cents))
-            total_groups += sum(x["groups"] for x in outputs)
             base=load_workbook(source,data_only=True,read_only=True); base_ws=base[base.sheetnames[0]]; base_headers=[str(c.value or "") for c in base_ws[1]]
             columns.update(base_headers)
             proposals={}
             for name in (f"{file_index}-mm.xlsx",f"{file_index}-dom.xlsx",f"{file_index}-ret.xlsx"):
-                owb=load_workbook(temp/name,data_only=True,read_only=True); ws=owb[owb.sheetnames[0]]; h=header_map(ws)
-                for number, values in enumerate(ws.iter_rows(min_row=2,values_only=True),2):
-                    if number not in proposals and h.get(OUT_CODIGO) and values[h[OUT_CODIGO]-1]:
-                        proposals[number]={key: values[h[key]-1] if key in h else None for key in HELPERS}
+                owb=load_workbook(temp/name,data_only=True,read_only=True); ws=owb[owb.sheetnames[0]]
+                total_groups+=merge_proposal_groups(proposals,ws)
                 owb.close()
             for number, values in enumerate(base_ws.iter_rows(min_row=2,values_only=True),2):
                 item=dict(zip(base_headers,values)); item.update({"FICHERO_ORIGEN":source.name,"SISTEMA_ORIGEN":system}); item.update(proposals.get(number,{})); rows.append(item)
