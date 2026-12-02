@@ -1,4 +1,4 @@
-"""Regresión del filtro de partidas de Retención y de grupos completos."""
+"""Regresión del matching de Retención y de grupos completos."""
 
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +23,7 @@ class RetentionEligibilityTests(unittest.TestCase):
             self.assertEqual({path.name for path in pending_files(root)},
                              {"VIP.XLSX", "GPC.xlsx"})
 
-    def test_only_rows_with_base_and_indicator_can_match(self):
+    def test_rows_without_base_or_indicator_can_still_match(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             auxiliary = Workbook()
@@ -53,8 +53,8 @@ class RetentionEligibilityTests(unittest.TestCase):
 
             stats = process(root / "entrada.xlsx", root / "retenciones.xlsx",
                             root / "resultado.xlsx")
-            self.assertEqual(stats["groups"], 2)
-            self.assertEqual(stats["proposed_rows"], 4)
+            self.assertEqual(stats["groups"], 4)
+            self.assertEqual(stats["proposed_rows"], 8)
 
             result = load_workbook(root / "resultado.xlsx", read_only=True, data_only=True)
             values = list(result.active.iter_rows(values_only=True))
@@ -63,11 +63,11 @@ class RetentionEligibilityTests(unittest.TestCase):
                        for row in values[1:]}
             self.assertEqual(matches["1"], "R02_1A1_RETENCION")
             self.assertEqual(matches["2"], "R02_1A1_RETENCION")
-            self.assertIsNone(matches["3"])
-            self.assertIsNone(matches["4"])
-            self.assertIsNone(matches["5"])
-            self.assertIsNone(matches["6"])
-            # Un indicativo informado pero no parametrizado cumple el filtro literal.
+            self.assertEqual(matches["3"], "R02_1A1_EXACTO")
+            self.assertEqual(matches["4"], "R02_1A1_EXACTO")
+            self.assertEqual(matches["5"], "R02_1A1_RETENCION")
+            self.assertEqual(matches["6"], "R02_1A1_RETENCION")
+            # Un indicativo no parametrizado no ajusta el importe.
             self.assertEqual(matches["7"], "R02_1A1_EXACTO")
             self.assertEqual(matches["8"], "R02_1A1_EXACTO")
             result.close()
